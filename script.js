@@ -11,6 +11,7 @@ const CONFIG = {
   // ?preview в адресе — открыть всё сразу (для проверки).
   preview: new URLSearchParams(location.search).has('preview'),
   storageKey: 'advent-2027-opened',
+  introKey: 'advent-2027-intro',
 };
 
 // Подарки по дням. theme — название дня (видно до открытия),
@@ -62,6 +63,24 @@ const GIFTS = [
   },
 ];
 
+// Финальное письмо для принцесски. Меняй текст как хочешь.
+// \n — перенос строки.
+const LETTER = {
+  title: 'Ты открыла всё 💖',
+  text: 'Принцесска, вот и всё: семь дней, семь подарков — и каждый про тебя.\nСпасибо, что ты есть. Ты — лучший подарок, который у меня был.',
+  sign: 'С любовью ❤',
+};
+
+// Всплывающие фразы после открытия подарка (по дням).
+const TOASTS = [
+  'Подарок твой ✨',
+  'Ещё один день — ещё один сюрприз',
+  'Пусть этот аромат станет твоим',
+  'Маленькая сладость — большая забота',
+  'Красота в деталях — это про тебя',
+  'Шоколада много не бывает',
+];
+
 /* ============================================================
    Логика
    ============================================================ */
@@ -72,6 +91,7 @@ const footNote = document.getElementById('foot-note');
 
 const msPerDay = 24 * 60 * 60 * 1000;
 const nodes = [];
+const dots = [];
 
 // Метка времени открытия дня i (0..6)
 function unlockAt(i) {
@@ -146,6 +166,8 @@ function buildCards() {
           <span class="lock">🔒</span>
           <span class="timer">—</span>
           <span class="cta">Нажимай</span>
+          <span class="today-badge">Сегодня</span>
+          <span class="nudge">Ещё чуть-чуть…</span>
         </div>
         <div class="face back">
           <span class="day">День ${i + 1} · ${gift.theme}${gift.final ? ' · финал' : ''}</span>
@@ -171,23 +193,72 @@ function openCard(i) {
   if (!node) return;
 
   const unlocked = CONFIG.preview || Date.now() >= unlockAt(i);
-  if (!unlocked) return;
+  if (!unlocked) {
+    nudgeCard(i);
+    return;
+  }
   if (opened.has(i)) return;
 
   opened.add(i);
   if (!CONFIG.preview) saveOpened();
-  node.el.classList.remove('locked', 'ready');
+  node.el.classList.remove('locked', 'ready', 'today');
   node.el.classList.add('open');
   node.el.setAttribute('aria-expanded', 'true');
+  tick();
+
+  if (i === GIFTS.length - 1) {
+    // финальный подарок: конфетти и письмо
+    startParty();
+    setTimeout(showFinale, 750);
+  } else if (TOASTS[i]) {
+    showToast(TOASTS[i]);
+  }
 
   if (opened.size === GIFTS.length) {
     footNote.textContent = 'Все подарки открыты. Спасибо, что ты есть 🎄';
   }
 }
 
+// Тряска закрытой карточки + подсказка
+function nudgeCard(i) {
+  const node = nodes[i];
+  if (!node) return;
+
+  const t = unlockAt(i);
+  const nextDay = new Date(t);
+  const tomorrow = new Date();
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  const isTomorrow =
+    nextDay.getFullYear() === tomorrow.getFullYear() &&
+    nextDay.getMonth() === tomorrow.getMonth() &&
+    nextDay.getDate() === tomorrow.getDate();
+
+  const nudge = node.el.querySelector('.nudge');
+  if (nudge) nudge.textContent = isTomorrow ? 'Завтра в полночь' : 'Ещё чуть-чуть…';
+
+  node.el.classList.remove('shake', 'nudged');
+  // перезапуск анимации
+  void node.el.offsetWidth;
+  node.el.classList.add('shake', 'nudged');
+  clearTimeout(node.nudgeTimer);
+  node.nudgeTimer = setTimeout(() => node.el.classList.remove('shake', 'nudged'), 1600);
+}
+
 function tick() {
   const now = Date.now();
   let nextMs = Infinity;
+
+  // какой день идёт сегодня (0..6) или -1
+  let todayIndex = -1;
+  for (let i = 0; i < GIFTS.length; i++) {
+    if (now >= unlockAt(i)) todayIndex = i;
+  }
+  if (todayIndex >= 0) {
+    const dayEnd = todayIndex + 1 < GIFTS.length
+      ? unlockAt(todayIndex + 1)
+      : unlockAt(todayIndex) + msPerDay;
+    if (now >= dayEnd) todayIndex = -1;
+  }
 
   nodes.forEach((node, i) => {
     const t = unlockAt(i);
@@ -196,12 +267,16 @@ function tick() {
 
     node.el.classList.toggle('locked', !isUnlocked && !isOpen);
     node.el.classList.toggle('ready', isUnlocked && !isOpen);
+    node.el.classList.toggle('today', i === todayIndex && !isOpen && isUnlocked);
 
     if (!isUnlocked) {
       node.timer.textContent = inText(t - now);
       nextMs = Math.min(nextMs, t - now);
     }
   });
+
+  // огоньки прогресса
+  dots.forEach((dot, i) => dot.classList.toggle('lit', opened.has(i)));
 
   // статус сверху
   const first = unlockAt(0);
@@ -286,6 +361,150 @@ window.addEventListener('resize', () => {
 });
 
 /* ============================================================
+   Прогресс, тост, конфетти, финальное письмо, конверт
+   ============================================================ */
+
+function buildProgress() {
+  const host = document.getElementById('progress');
+  if (!host) return;
+  GIFTS.forEach((g, i) => {
+    const dot = document.createElement('span');
+    dot.className = 'dot';
+    dot.style.setProperty('--c', GARLAND_COLORS[i % GARLAND_COLORS.length]);
+    host.appendChild(dot);
+    dots.push(dot);
+  });
+}
+
+let toastTimer = 0;
+function showToast(text) {
+  const el = document.getElementById('toast');
+  if (!el) return;
+  el.textContent = text;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 2400);
+}
+
+function startParty() {
+  const canvas = document.getElementById('fx');
+  if (!canvas) return;
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+
+  const ctx = canvas.getContext('2d');
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const W = window.innerWidth;
+  const H = window.innerHeight;
+  canvas.width = Math.floor(W * dpr);
+  canvas.height = Math.floor(H * dpr);
+  canvas.style.width = W + 'px';
+  canvas.style.height = H + 'px';
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  const colors = ['#d21f3c', '#f0b64d', '#ff8ad1', '#fff3ec', '#ff4d5e', '#57e0a0'];
+  const parts = [];
+  for (let i = 0; i < 150; i++) {
+    const left = i % 2 === 0;
+    parts.push({
+      x: W * (left ? 0.1 : 0.9),
+      y: H * 0.88,
+      vx: (left ? 1 : -1) * (2 + Math.random() * 5.5),
+      vy: -(7 + Math.random() * 8.5),
+      g: 0.22 + Math.random() * 0.1,
+      size: 9 + Math.random() * 9,
+      rot: Math.random() * Math.PI * 2,
+      vr: (Math.random() - 0.5) * 0.22,
+      color: colors[i % colors.length],
+      heart: Math.random() < 0.45,
+    });
+  }
+
+  const t0 = performance.now();
+  function frame(now) {
+    const t = now - t0;
+    ctx.clearRect(0, 0, W, H);
+    for (const p of parts) {
+      p.vy += p.g;
+      p.x += p.vx;
+      p.y += p.vy;
+      p.vx *= 0.995;
+      p.rot += p.vr;
+      if (p.y > H + 40) continue;
+
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.rotate(p.rot);
+      ctx.globalAlpha = Math.max(0, 1 - t / 3600);
+      ctx.fillStyle = p.color;
+      if (p.heart) {
+        ctx.font = (p.size + 7) + 'px serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('♥', 0, 0);
+      } else {
+        ctx.fillRect(-p.size / 2, -p.size / 4, p.size, p.size / 2);
+      }
+      ctx.restore();
+    }
+    if (t < 3900) requestAnimationFrame(frame);
+    else ctx.clearRect(0, 0, W, H);
+  }
+  requestAnimationFrame(frame);
+}
+
+function initFinale() {
+  const box = document.getElementById('finale');
+  const btn = document.getElementById('finale-btn');
+  if (!box || !btn) return;
+  const title = document.getElementById('finale-title');
+  const text = document.getElementById('finale-text');
+  const sign = document.getElementById('finale-sign');
+  if (title) title.textContent = LETTER.title;
+  if (text) text.textContent = LETTER.text;
+  if (sign) sign.textContent = LETTER.sign;
+
+  btn.addEventListener('click', () => { box.hidden = true; });
+  box.addEventListener('click', (e) => { if (e.target === box) box.hidden = true; });
+}
+
+function showFinale() {
+  const box = document.getElementById('finale');
+  if (!box) return;
+  box.hidden = false;
+  const btn = document.getElementById('finale-btn');
+  if (btn) btn.focus({ preventScroll: true });
+}
+
+function initIntro() {
+  const intro = document.getElementById('intro');
+  const env = document.getElementById('envelope');
+  if (!intro || !env) return;
+
+  let seen = false;
+  try {
+    seen = localStorage.getItem(CONFIG.introKey) === '1';
+  } catch {
+    seen = false;
+  }
+
+  // В режиме проверки показываем всегда, в обычном — только один раз.
+  if (seen && !CONFIG.preview) return;
+
+  intro.hidden = false;
+  document.body.classList.add('intro-open');
+
+  env.addEventListener('click', () => {
+    if (intro.classList.contains('opening')) return;
+    intro.classList.add('opening');
+    if (!CONFIG.preview) {
+      try { localStorage.setItem(CONFIG.introKey, '1'); } catch { /* ок */ }
+    }
+    setTimeout(() => document.body.classList.remove('intro-open'), 900);
+    setTimeout(() => { intro.hidden = true; }, 1500);
+  }, { once: true });
+}
+
+/* ============================================================
    Снег
    ============================================================ */
 
@@ -358,9 +577,12 @@ function startSnow() {
 
 buildCards();
 buildGarland();
+buildProgress();
+initFinale();
 tick();
 setInterval(tick, 1000);
 startSnow();
+initIntro();
 
 // Восстанавливаем открытые карточки без анимации
 opened.forEach((i) => {

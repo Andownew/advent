@@ -26,6 +26,7 @@
     <h1>Календарь для тебя</h1>
     <p class="sub">Каждый день открывается один подарок. В полночь.</p>
     <p class="status" id="status" aria-live="polite"></p>
+    <div class="progress" id="progress" aria-hidden="true"></div>
   </header>
 
   <section class="grid" id="grid" aria-label="Подарки"></section>
@@ -34,6 +35,32 @@
     <span id="foot-note">Сделано с любовью 🎄</span>
   </footer>
 </main>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<canvas id="fx" aria-hidden="true"></canvas>
+
+<div class="finale" id="finale" hidden>
+  <div class="finale-card" role="dialog" aria-modal="true" aria-labelledby="finale-title">
+    <div class="finale-icon" aria-hidden="true">💖</div>
+    <h2 id="finale-title"></h2>
+    <p id="finale-text"></p>
+    <p class="finale-sign" id="finale-sign"></p>
+    <button class="finale-btn" id="finale-btn" type="button">Закрыть</button>
+  </div>
+</div>
+
+<div class="intro" id="intro" hidden>
+  <button class="envelope" id="envelope" type="button" aria-label="Открыть календарь">
+    <span class="env-back"></span>
+    <span class="env-letter"><span>Для тебя 💌</span></span>
+    <span class="env-front"></span>
+    <span class="env-flap"></span>
+    <span class="env-seal" aria-hidden="true">❤</span>
+  </button>
+  <p class="intro-title">Для принцесски</p>
+  <p class="intro-sub">Нажми, чтобы открыть</p>
+</div>
 
 <script src="script.js"></script>
 </body>
